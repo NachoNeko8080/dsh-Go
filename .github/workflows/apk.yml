@@ -1,8 +1,14 @@
-# One debug APK, on demand. ci.yml checks changes but never packages one, and a
-# fork that only needs an installable build (a HarmonyOS compatibility container,
-# for one) should not run the whole CI. Nothing here signs a release: the artifact
-# carries the debug keystore Gradle generates on the runner, so it installs over
-# another debug build of the same flavor, not over the released app.
+# One APK, on demand. ci.yml checks changes but never packages one, and a fork
+# that only needs an installable build (a HarmonyOS compatibility container, for
+# one) should not run the whole CI.
+#
+# release (default) is the usable build: it needs the bundled Linux runtime, so
+# this workflow builds it first (arm64 only in 40–60 minutes; the x64 flavor
+# needs the same step for x86_64). It is signed with the debug keystore, because
+# a fork has no release key — it installs and runs, but it does not install over
+# the officially released app and the official updater will not accept it.
+#
+# debug is quick and has no runtime: the UI and the JVM code, no local engine.
 name: APK
 
 on:
@@ -13,6 +19,11 @@ on:
         type: choice
         options: [arm64, x64, all]
         default: arm64
+      mode:
+        description: release (with the bundled engine) or debug (UI only)
+        type: choice
+        options: [release, debug]
+        default: release
 
 permissions:
   contents: read
@@ -24,9 +35,9 @@ env:
 
 jobs:
   apk:
-    name: Debug APK · ${{ inputs.flavor }}
+    name: ${{ inputs.mode }} APK · ${{ inputs.flavor }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -47,13 +58,24 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
-      # --debug: no runtime-bundle or companion-pack preflight, so a fork without
-      # the out-of-repo pack still builds. tawcroot is optional in this mode.
+      # check_runtime_bundle.py, which build-apk.sh runs before a release, reads
+      # runtime/out/<abi>/{assets,jniLibs}: the engine, its Node, and PRoot for the
+      # guest. Building it is the part that takes the time.
+      - name: Build the Linux runtime
+        if: inputs.mode == 'release'
+        run: |
+          case "${{ inputs.flavor }}" in
+            arm64) runtime/build-runtime.sh arm64-v8a ;;
+            x64) runtime/build-runtime.sh x86_64 ;;
+            all) runtime/build-runtime.sh ;;
+          esac
+      # --no-companion: the licensed pack is not in the repository and a fork has no
+      # copy; --no-star: this is not a public release.
       - name: Build the APK
-        run: tooling/build-apk.sh --debug -f "${{ inputs.flavor }}" --no-companion
+        run: tooling/build-apk.sh -f "${{ inputs.flavor }}" --${{ inputs.mode }} --no-companion --no-star
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: dsh-go-debug-${{ inputs.flavor }}
+          name: dsh-go-${{ inputs.mode }}-${{ inputs.flavor }}
           path: app/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
           retention-days: 14
