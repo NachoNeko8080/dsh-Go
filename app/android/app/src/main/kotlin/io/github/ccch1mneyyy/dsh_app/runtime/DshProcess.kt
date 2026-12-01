@@ -105,6 +105,13 @@ class DshProcess(
             else -> null
         }
         launchDiagnostics.selected(if (tawc) "tawcroot" else if (direct) "direct" else "proot", directFallbackReason)
+        // A HarmonyOS compatibility container kills `ptrace` (#24), and PRoot translates by tracing
+        // the guest: spawning it there only yields exit 126 with a getcwd/EFAULT line that names
+        // neither cause nor cure, and retrying or freeing memory cannot change it.
+        check(!(CompatContainer.active && !tawc && !direct)) {
+            "HarmonyOS compatibility container (卓易通/DroiTong): ptrace is blocked here, so PRoot cannot start the engine " +
+                "(getcwd ENOSYS / exec EFAULT, exit 126); connect a remote host instead"
+        }
         check(!cleanup.ownedRemaining) { "runtime cleanup incomplete; stop the engine and retry" }
         if (!cleanup.complete) listener.onLog("[dsh-app] starting with incomplete process observation; no captured runtime identities remain", "system")
         val pidFile = File(rootfs, "tmp/dsh-web.pid")
