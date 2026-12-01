@@ -69,6 +69,17 @@ jobs:
             x64) runtime/build-runtime.sh x86_64 ;;
             all) runtime/build-runtime.sh ;;
           esac
+      # build-apk.sh compiles libtawcroot.so with the NDK pinned in
+      # runtime/tawcroot/source.json — the launch method that works inside a
+      # HarmonyOS container because it does not need ptrace. The runner image
+      # ships other NDK versions, so install the pinned one.
+      - name: Install the pinned NDK
+        if: inputs.mode == 'release'
+        run: |
+          sdkmanager="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$sdkmanager" ] || sdkmanager=$(ls "${ANDROID_HOME}"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          yes | "$sdkmanager" --install 'ndk;28.2.13676358' > /dev/null
+          echo "ndk: ${ANDROID_HOME}/ndk/28.2.13676358"
       # --no-companion: the licensed pack is not in the repository and a fork has no
       # copy; --no-star: this is not a public release.
       - name: Build the APK
