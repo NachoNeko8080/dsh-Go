@@ -76,10 +76,15 @@ jobs:
       - name: Install the pinned NDK
         if: inputs.mode == 'release'
         run: |
-          sdkmanager="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$sdkmanager" ] || sdkmanager=$(ls "${ANDROID_HOME}"/cmdline-tools/*/bin/sdkmanager | tail -1)
-          yes | "$sdkmanager" --install 'ndk;28.2.13676358' > /dev/null
-          echo "ndk: ${ANDROID_HOME}/ndk/28.2.13676358"
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          sdkmanager="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$sdkmanager" ] || sdkmanager=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          yes | "$sdkmanager" --sdk_root="$SDK" --install 'ndk;28.2.13676358'
+          NDK="$SDK/ndk/28.2.13676358"
+          test -f "$NDK/source.properties" || { echo "::error::NDK 28.2.13676358 missing at $NDK"; ls "$SDK/ndk" || true; exit 1; }
+          grep -E 'Pkg.Revision' "$NDK/source.properties"
+          # build.py takes this first, so the pin is checked against one path.
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
       # --no-companion: the licensed pack is not in the repository and a fork has no
       # copy; --no-star: this is not a public release.
       - name: Build the APK
